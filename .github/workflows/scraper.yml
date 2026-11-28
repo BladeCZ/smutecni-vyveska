@@ -23,12 +23,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout kódu
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Nastavení Pythonu
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -68,6 +68,7 @@ jobs:
           mkdir -p web/data
           cp data/database.json web/data/database.json || true
           cp data/database.csv web/data/database.csv || true
+          rm -rf web/images
 
       - name: Commit a Push změn do repozitáře
         run: |
@@ -82,13 +83,35 @@ jobs:
           fi
 
       - name: Nastavení GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Nahrání artefaktu pro Pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: 'web'
 
+  deploy:
+    needs: scrape-and-update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Vyčkání na indexaci artefaktu github-pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          API_URL="https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages"
+          for i in $(seq 1 12); do
+            COUNT=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API_URL" | python3 -c "import sys, json; print(json.load(sys.stdin).get('total_count', 0))" || echo 0)
+            echo "Pokus $i/12: nalezeno artefaktů = $COUNT"
+            if [ "$COUNT" -ge 1 ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Varování: artefakt github-pages se po 60s neobjevil v API, zkouším přesto nasadit."
+
       - name: Publikace na GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
